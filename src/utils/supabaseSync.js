@@ -7,9 +7,19 @@ const SYNC_TABLE = 'user_sync_state';
 let cachedClient = null;
 let cachedKey = '';
 
+function normalizeSupabaseUrl(raw) {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return trimmed.replace(/\/+$/, '');
+  }
+}
+
 export function getEnvSupabaseConfig() {
   return {
-    url: (import.meta.env.VITE_SUPABASE_URL || '').trim(),
+    url: normalizeSupabaseUrl(import.meta.env.VITE_SUPABASE_URL),
     anonKey: (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim(),
   };
 }
@@ -25,7 +35,7 @@ export function loadRuntimeSupabaseConfig() {
 
 export function saveRuntimeSupabaseConfig(cfg) {
   localStorage.setItem(RUNTIME_CFG_KEY, JSON.stringify({
-    url: (cfg.url || '').trim(),
+    url: normalizeSupabaseUrl(cfg.url),
     anonKey: (cfg.anonKey || '').trim(),
   }));
   cachedClient = null;

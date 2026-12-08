@@ -27,13 +27,25 @@ export const DOMAINS = [
     id: 'MPLS',
     label: 'MPLS / L3VPN',
     shortLabel: 'MPLS',
-    description: 'LDP Label Allocation、MP-BGP VPNv4、AS-Override、Sham-Link',
+    description: 'LDP、MP-BGP VPNv4、RT、AS-Override、Sham-Link、DN-Bit',
   },
   {
     id: 'DMVPN',
     label: 'DMVPN / IPsec',
     shortLabel: 'DMVPN',
-    description: 'Phase 2/3 NHRP Shortcut、Recursive Routing、Tunnel Protection',
+    description: 'Phase 2/3 NHRP、Recursive Routing、MTU/MSS、IPsec Transport',
+  },
+  {
+    id: 'Wireless',
+    label: 'Wireless (C9800)',
+    shortLabel: 'Wireless',
+    description: 'Catalyst 9800 WLC、CAPWAP、Policy Tags、FlexConnect、802.11r',
+  },
+  {
+    id: 'QoS',
+    label: 'QoS',
+    shortLabel: 'QoS',
+    description: 'HQoS Shaper、LLQ/CBWFQ、Policer Bc、match-all/any、qos pre-classify',
   },
   {
     id: 'SD-WAN',

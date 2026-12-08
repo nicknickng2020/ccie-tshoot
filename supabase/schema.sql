@@ -7,8 +7,12 @@ create table if not exists public.user_sync_state (
 
 alter table public.user_sync_state enable row level security;
 
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.user_sync_state to authenticated;
+
 create policy "Users manage own sync state"
   on public.user_sync_state
   for all
+  to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
