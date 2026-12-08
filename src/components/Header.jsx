@@ -9,6 +9,7 @@ export default function Header({
   onOpenSync,
   dueCount,
   syncStatus, // 'disconnected' | 'syncing' | 'synced' | 'error'
+  userEmail,
 }) {
   const renderSyncIcon = () => {
     if (syncStatus === 'syncing') return <RefreshCw size={15} className="spin" />;
@@ -19,12 +20,12 @@ export default function Header({
 
   const syncTitle =
     syncStatus === 'syncing'
-      ? '正在同步到 GitHub Gist...'
+      ? '正在同步到雲端...'
       : syncStatus === 'synced'
-        ? '已連結 GitHub Private Gist 自動同步'
+        ? `已登入 ${userEmail || ''} 並自動雲端同步`
         : syncStatus === 'error'
-          ? 'GitHub Gist 同步失敗（點擊檢查）'
-          : '設定 GitHub Gist 跨裝置自動同步 / JSON 備份';
+          ? '雲端同步失敗（點擊檢查）'
+          : '登入帳號開啟多裝置雲端同步';
 
   return (
     <header className="topbar">
@@ -80,7 +81,7 @@ export default function Header({
           className="btn btn-sm"
           onClick={onOpenSync}
           title={syncTitle}
-          aria-label="雲端同步與備份"
+          aria-label="帳號登入與雲端同步"
         >
           {renderSyncIcon()}
           <span className="btn-label-hide-sm">
@@ -90,7 +91,7 @@ export default function Header({
                 ? '已同步'
                 : syncStatus === 'error'
                   ? '同步異常'
-                  : '雲端同步'}
+                  : '雲端登入'}
           </span>
         </button>
 

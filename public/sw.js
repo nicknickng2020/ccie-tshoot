@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ccie-tshoot-v3';
+const CACHE_NAME = 'ccie-tshoot-v4';
 const CORE_ASSETS = [
   './',
   './index.html',

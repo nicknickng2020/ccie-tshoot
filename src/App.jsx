@@ -7,12 +7,6 @@ import TicketLibrary from './components/TicketLibrary';
 import TicketWorkbench from './components/TicketWorkbench';
 import { BUILTIN_SCENARIOS } from './data/scenarios';
 import {
-  clearGistConfig,
-  loadGistConfig,
-  saveGistConfig,
-  syncWithGitHubGist,
-} from './utils/gistSync';
-import {
   clearProgressOnly,
   computeNextReview,
   getTicketStatus,
@@ -29,6 +23,11 @@ import {
   saveProgress,
   saveTheme,
 } from './utils/storage';
+import {
+  getSupabaseClient,
+  loadLastSyncedAt,
+  syncWithSupabase,
+} from './utils/supabaseSync';
 
 function buildSprintQueue(allTickets, progress, size = 5) {
   const priorityScore = (ticket) => {
@@ -61,29 +60,35 @@ export default function App() {
   const [customTickets, setCustomTickets] = useState(loadCustomTickets);
   const [deletedCustomIds, setDeletedCustomIds] = useState(loadDeletedCustomIds);
 
-  const [gistConfig, setGistConfig] = useState(loadGistConfig);
-  const [syncStatus, setSyncStatus] = useState(() => (loadGistConfig().token ? 'synced' : 'disconnected'));
+  // Supabase Auth & Cloud Sync State
+  const [configEpoch, setConfigEpoch] = useState(0);
+  const [cloudUser, setCloudUser] = useState(null);
+  const [syncStatus, setSyncStatus] = useState('disconnected');
   const [syncError, setSyncError] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState(loadLastSyncedAt);
 
   const [activeTicketId, setActiveTicketId] = useState(null);
   const [sprint, setSprint] = useState(null);
   const [showNewModal, setShowNewModal] = useState(false);
   const [showSyncModal, setShowSyncModal] = useState(false);
 
-  // Refs to keep latest state accessible inside debounced / lifecycle sync callbacks
   const payloadRef = useRef({ progress, notes, noteUpdatedAt, customTickets, deletedCustomIds });
-  const gistRef = useRef(gistConfig);
+  const userRef = useRef(cloudUser);
+  const lastSyncRef = useRef(lastSyncedAt);
+  const syncTimerRef = useRef(null);
+  const isSyncingRef = useRef(false);
 
   useEffect(() => {
     payloadRef.current = { progress, notes, noteUpdatedAt, customTickets, deletedCustomIds };
   }, [progress, notes, noteUpdatedAt, customTickets, deletedCustomIds]);
 
   useEffect(() => {
-    gistRef.current = gistConfig;
-  }, [gistConfig]);
+    userRef.current = cloudUser;
+  }, [cloudUser]);
 
-  const syncTimerRef = useRef(null);
-  const isSyncingRef = useRef(false);
+  useEffect(() => {
+    lastSyncRef.current = lastSyncedAt;
+  }, [lastSyncedAt]);
 
   const allTickets = useMemo(() => [...customTickets, ...BUILTIN_SCENARIOS], [customTickets]);
 
@@ -109,12 +114,10 @@ export default function App() {
     saveDeletedCustomIds(merged.deletedCustomIds || []);
   }, []);
 
-  const runGistSync = useCallback(
-    async (overrideToken, overrideGistId) => {
-      const cfg = gistRef.current;
-      const token = (overrideToken ?? cfg.token ?? '').trim();
-      const gistId = overrideToken !== undefined ? (overrideGistId ?? '') : (cfg.gistId || '');
-      if (!token) return { ok: false, error: '未設定 GitHub Token' };
+  const runCloudSync = useCallback(
+    async (explicitUser) => {
+      const targetUser = explicitUser || userRef.current;
+      if (!targetUser?.id) return { ok: false, error: '請先登入帳號' };
       if (isSyncingRef.current) return { ok: true };
 
       isSyncingRef.current = true;
@@ -122,21 +125,13 @@ export default function App() {
       setSyncError('');
 
       try {
-        const result = await syncWithGitHubGist(token, gistId, payloadRef.current);
+        const result = await syncWithSupabase(targetUser.id, payloadRef.current);
         applyMergedData(result.merged);
-
-        const nextCfg = {
-          token,
-          gistId: result.gistId,
-          lastSyncedAt: result.syncedAt,
-          autoSync: cfg.autoSync !== false,
-        };
-        setGistConfig(nextCfg);
-        saveGistConfig(nextCfg);
+        setLastSyncedAt(result.syncedAt);
         setSyncStatus('synced');
         return { ok: true };
       } catch (err) {
-        const msg = err?.message || 'GitHub Gist 同步失敗';
+        const msg = err?.message || '雲端同步失敗';
         setSyncError(msg);
         setSyncStatus('error');
         return { ok: false, error: msg };
@@ -148,37 +143,58 @@ export default function App() {
   );
 
   const scheduleAutoSync = useCallback(() => {
-    const cfg = gistRef.current;
-    if (!cfg.token || cfg.autoSync === false) return;
+    if (!userRef.current?.id) return;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
-      runGistSync();
+      runCloudSync();
     }, 1200);
-  }, [runGistSync]);
+  }, [runCloudSync]);
 
-  // Pull latest cloud state on initial app load + when returning to tab/PWA
+  // Subscribe to Supabase Auth session & auto-sync on sign-in / startup / tab refocus
   useEffect(() => {
-    const cfg = gistRef.current;
-    if (cfg.token && cfg.autoSync !== false) {
-      runGistSync();
-    }
+    const sb = getSupabaseClient();
+    if (!sb) return;
+
+    let mounted = true;
+    sb.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      const u = data?.session?.user || null;
+      setCloudUser(u);
+      if (u) {
+        runCloudSync(u);
+      } else {
+        setSyncStatus('disconnected');
+      }
+    });
+
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user || null;
+      setCloudUser(u);
+      if (u) {
+        runCloudSync(u);
+      } else {
+        setSyncStatus('disconnected');
+        setSyncError('');
+      }
+    });
 
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
-      const latest = gistRef.current;
-      if (!latest.token || latest.autoSync === false) return;
-      const elapsed = Date.now() - (latest.lastSyncedAt || 0);
+      if (!userRef.current?.id) return;
+      const elapsed = Date.now() - (lastSyncRef.current || 0);
       if (elapsed > 60 * 1000) {
-        runGistSync();
+        runCloudSync();
       }
     };
 
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      mounted = false;
+      sub?.subscription?.unsubscribe();
       document.removeEventListener('visibilitychange', onVisibility);
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     };
-  }, [runGistSync]);
+  }, [configEpoch, runCloudSync]);
 
   const dueCount = useMemo(() => {
     return allTickets.filter((t) => {
@@ -315,19 +331,6 @@ export default function App() {
     setProgress({});
   };
 
-  const handleToggleAutoSync = (enabled) => {
-    const nextCfg = { ...gistConfig, autoSync: enabled };
-    setGistConfig(nextCfg);
-    saveGistConfig(nextCfg);
-  };
-
-  const handleDisconnectGist = () => {
-    clearGistConfig();
-    setGistConfig({ token: '', gistId: '', lastSyncedAt: null, autoSync: true });
-    setSyncStatus('disconnected');
-    setSyncError('');
-  };
-
   return (
     <div className="app-shell">
       <Header
@@ -339,6 +342,7 @@ export default function App() {
         onOpenSync={() => setShowSyncModal(true)}
         dueCount={dueCount}
         syncStatus={syncStatus}
+        userEmail={cloudUser?.email}
       />
 
       <main className="main-content">
@@ -401,13 +405,12 @@ export default function App() {
 
       {showSyncModal && (
         <DataSyncModal
-          gistConfig={gistConfig}
+          user={cloudUser}
           syncStatus={syncStatus}
           syncError={syncError}
-          onConnectAndSync={(token) => runGistSync(token, '')}
-          onSyncNow={() => runGistSync()}
-          onToggleAutoSync={handleToggleAutoSync}
-          onDisconnectGist={handleDisconnectGist}
+          lastSyncedAt={lastSyncedAt}
+          onSyncNow={() => runCloudSync()}
+          onSupabaseConfigUpdated={() => setConfigEpoch((n) => n + 1)}
           onClose={() => setShowSyncModal(false)}
           onDataImported={handleDataImported}
           onResetProgress={handleResetProgress}
