@@ -1,7 +1,9 @@
 const STORAGE_KEYS = {
   PROGRESS: 'ccie_tshoot_progress_v1',
   NOTES: 'ccie_tshoot_notes_v1',
+  NOTE_META: 'ccie_tshoot_note_meta_v1',
   CUSTOM_TICKETS: 'ccie_tshoot_custom_v1',
+  DELETED_CUSTOM: 'ccie_tshoot_deleted_custom_v1',
   THEME: 'ccie_tshoot_theme_v1',
 };
 
@@ -33,6 +35,19 @@ export function saveNotes(notes) {
   localStorage.setItem(STORAGE_KEYS.NOTES, JSON.stringify(notes));
 }
 
+export function loadNoteMeta() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.NOTE_META);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveNoteMeta(meta) {
+  localStorage.setItem(STORAGE_KEYS.NOTE_META, JSON.stringify(meta));
+}
+
 export function loadCustomTickets() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.CUSTOM_TICKETS);
@@ -44,6 +59,19 @@ export function loadCustomTickets() {
 
 export function saveCustomTickets(tickets) {
   localStorage.setItem(STORAGE_KEYS.CUSTOM_TICKETS, JSON.stringify(tickets));
+}
+
+export function loadDeletedCustomIds() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.DELETED_CUSTOM);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveDeletedCustomIds(ids) {
+  localStorage.setItem(STORAGE_KEYS.DELETED_CUSTOM, JSON.stringify(ids));
 }
 
 export function loadTheme() {
@@ -135,11 +163,13 @@ export function formatNextReview(record) {
 export function exportAllData() {
   return JSON.stringify(
     {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       progress: loadProgress(),
       notes: loadNotes(),
+      noteUpdatedAt: loadNoteMeta(),
       customTickets: loadCustomTickets(),
+      deletedCustomIds: loadDeletedCustomIds(),
     },
     null,
     2
@@ -157,13 +187,21 @@ export function importAllData(jsonString) {
   if (parsed.notes && typeof parsed.notes === 'object') {
     saveNotes(parsed.notes);
   }
+  if (parsed.noteUpdatedAt && typeof parsed.noteUpdatedAt === 'object') {
+    saveNoteMeta(parsed.noteUpdatedAt);
+  }
   if (Array.isArray(parsed.customTickets)) {
     saveCustomTickets(parsed.customTickets);
+  }
+  if (Array.isArray(parsed.deletedCustomIds)) {
+    saveDeletedCustomIds(parsed.deletedCustomIds);
   }
   return {
     progress: loadProgress(),
     notes: loadNotes(),
+    noteUpdatedAt: loadNoteMeta(),
     customTickets: loadCustomTickets(),
+    deletedCustomIds: loadDeletedCustomIds(),
   };
 }
 

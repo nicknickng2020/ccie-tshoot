@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Award, RotateCcw } from 'lucide-react';
 import CustomTicketModal from './components/CustomTicketModal';
 import DataSyncModal from './components/DataSyncModal';
@@ -7,14 +7,24 @@ import TicketLibrary from './components/TicketLibrary';
 import TicketWorkbench from './components/TicketWorkbench';
 import { BUILTIN_SCENARIOS } from './data/scenarios';
 import {
+  clearGistConfig,
+  loadGistConfig,
+  saveGistConfig,
+  syncWithGitHubGist,
+} from './utils/gistSync';
+import {
   clearProgressOnly,
   computeNextReview,
   getTicketStatus,
   loadCustomTickets,
+  loadDeletedCustomIds,
+  loadNoteMeta,
   loadNotes,
   loadProgress,
   loadTheme,
   saveCustomTickets,
+  saveDeletedCustomIds,
+  saveNoteMeta,
   saveNotes,
   saveProgress,
   saveTheme,
@@ -47,12 +57,33 @@ export default function App() {
   const [theme, setTheme] = useState(loadTheme);
   const [progress, setProgress] = useState(loadProgress);
   const [notes, setNotes] = useState(loadNotes);
+  const [noteUpdatedAt, setNoteUpdatedAt] = useState(loadNoteMeta);
   const [customTickets, setCustomTickets] = useState(loadCustomTickets);
+  const [deletedCustomIds, setDeletedCustomIds] = useState(loadDeletedCustomIds);
+
+  const [gistConfig, setGistConfig] = useState(loadGistConfig);
+  const [syncStatus, setSyncStatus] = useState(() => (loadGistConfig().token ? 'synced' : 'disconnected'));
+  const [syncError, setSyncError] = useState('');
 
   const [activeTicketId, setActiveTicketId] = useState(null);
-  const [sprint, setSprint] = useState(null); // { ids: [], index: 0, correct: 0, done: false }
+  const [sprint, setSprint] = useState(null);
   const [showNewModal, setShowNewModal] = useState(false);
   const [showSyncModal, setShowSyncModal] = useState(false);
+
+  // Refs to keep latest state accessible inside debounced / lifecycle sync callbacks
+  const payloadRef = useRef({ progress, notes, noteUpdatedAt, customTickets, deletedCustomIds });
+  const gistRef = useRef(gistConfig);
+
+  useEffect(() => {
+    payloadRef.current = { progress, notes, noteUpdatedAt, customTickets, deletedCustomIds };
+  }, [progress, notes, noteUpdatedAt, customTickets, deletedCustomIds]);
+
+  useEffect(() => {
+    gistRef.current = gistConfig;
+  }, [gistConfig]);
+
+  const syncTimerRef = useRef(null);
+  const isSyncingRef = useRef(false);
 
   const allTickets = useMemo(() => [...customTickets, ...BUILTIN_SCENARIOS], [customTickets]);
 
@@ -60,6 +91,94 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     saveTheme(theme);
   }, [theme]);
+
+  const applyMergedData = useCallback((merged) => {
+    setProgress(merged.progress || {});
+    saveProgress(merged.progress || {});
+
+    setNotes(merged.notes || {});
+    saveNotes(merged.notes || {});
+
+    setNoteUpdatedAt(merged.noteUpdatedAt || {});
+    saveNoteMeta(merged.noteUpdatedAt || {});
+
+    setCustomTickets(merged.customTickets || []);
+    saveCustomTickets(merged.customTickets || []);
+
+    setDeletedCustomIds(merged.deletedCustomIds || []);
+    saveDeletedCustomIds(merged.deletedCustomIds || []);
+  }, []);
+
+  const runGistSync = useCallback(
+    async (overrideToken, overrideGistId) => {
+      const cfg = gistRef.current;
+      const token = (overrideToken ?? cfg.token ?? '').trim();
+      const gistId = overrideToken !== undefined ? (overrideGistId ?? '') : (cfg.gistId || '');
+      if (!token) return { ok: false, error: '未設定 GitHub Token' };
+      if (isSyncingRef.current) return { ok: true };
+
+      isSyncingRef.current = true;
+      setSyncStatus('syncing');
+      setSyncError('');
+
+      try {
+        const result = await syncWithGitHubGist(token, gistId, payloadRef.current);
+        applyMergedData(result.merged);
+
+        const nextCfg = {
+          token,
+          gistId: result.gistId,
+          lastSyncedAt: result.syncedAt,
+          autoSync: cfg.autoSync !== false,
+        };
+        setGistConfig(nextCfg);
+        saveGistConfig(nextCfg);
+        setSyncStatus('synced');
+        return { ok: true };
+      } catch (err) {
+        const msg = err?.message || 'GitHub Gist 同步失敗';
+        setSyncError(msg);
+        setSyncStatus('error');
+        return { ok: false, error: msg };
+      } finally {
+        isSyncingRef.current = false;
+      }
+    },
+    [applyMergedData]
+  );
+
+  const scheduleAutoSync = useCallback(() => {
+    const cfg = gistRef.current;
+    if (!cfg.token || cfg.autoSync === false) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      runGistSync();
+    }, 1200);
+  }, [runGistSync]);
+
+  // Pull latest cloud state on initial app load + when returning to tab/PWA
+  useEffect(() => {
+    const cfg = gistRef.current;
+    if (cfg.token && cfg.autoSync !== false) {
+      runGistSync();
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') return;
+      const latest = gistRef.current;
+      if (!latest.token || latest.autoSync === false) return;
+      const elapsed = Date.now() - (latest.lastSyncedAt || 0);
+      if (elapsed > 60 * 1000) {
+        runGistSync();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [runGistSync]);
 
   const dueCount = useMemo(() => {
     return allTickets.filter((t) => {
@@ -118,14 +237,23 @@ export default function App() {
         answeredSet: { ...prev.answeredSet, [ticketId]: true },
       }));
     }
+
+    scheduleAutoSync();
   };
 
   const handleSaveNote = (ticketId, text) => {
+    const now = Date.now();
     setNotes((prev) => {
       const next = { ...prev, [ticketId]: text };
       saveNotes(next);
       return next;
     });
+    setNoteUpdatedAt((prev) => {
+      const next = { ...prev, [ticketId]: now };
+      saveNoteMeta(next);
+      return next;
+    });
+    scheduleAutoSync();
   };
 
   const handleNextTicket = () => {
@@ -159,6 +287,7 @@ export default function App() {
       return next;
     });
     handleSelectTicket(ticket.id);
+    scheduleAutoSync();
   };
 
   const handleDeleteCustomTicket = (id) => {
@@ -167,18 +296,36 @@ export default function App() {
       saveCustomTickets(next);
       return next;
     });
+    setDeletedCustomIds((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id];
+      saveDeletedCustomIds(next);
+      return next;
+    });
     handleGoHome();
+    scheduleAutoSync();
   };
 
-  const handleDataImported = ({ progress: p, notes: n, customTickets: ct }) => {
-    setProgress(p);
-    setNotes(n);
-    setCustomTickets(ct);
+  const handleDataImported = (restored) => {
+    applyMergedData(restored);
+    scheduleAutoSync();
   };
 
   const handleResetProgress = () => {
     clearProgressOnly();
     setProgress({});
+  };
+
+  const handleToggleAutoSync = (enabled) => {
+    const nextCfg = { ...gistConfig, autoSync: enabled };
+    setGistConfig(nextCfg);
+    saveGistConfig(nextCfg);
+  };
+
+  const handleDisconnectGist = () => {
+    clearGistConfig();
+    setGistConfig({ token: '', gistId: '', lastSyncedAt: null, autoSync: true });
+    setSyncStatus('disconnected');
+    setSyncError('');
   };
 
   return (
@@ -191,6 +338,7 @@ export default function App() {
         onOpenNewTicket={() => setShowNewModal(true)}
         onOpenSync={() => setShowSyncModal(true)}
         dueCount={dueCount}
+        syncStatus={syncStatus}
       />
 
       <main className="main-content">
@@ -253,6 +401,13 @@ export default function App() {
 
       {showSyncModal && (
         <DataSyncModal
+          gistConfig={gistConfig}
+          syncStatus={syncStatus}
+          syncError={syncError}
+          onConnectAndSync={(token) => runGistSync(token, '')}
+          onSyncNow={() => runGistSync()}
+          onToggleAutoSync={handleToggleAutoSync}
+          onDisconnectGist={handleDisconnectGist}
           onClose={() => setShowSyncModal(false)}
           onDataImported={handleDataImported}
           onResetProgress={handleResetProgress}

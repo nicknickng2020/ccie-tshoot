@@ -1,4 +1,4 @@
-import { Database, Moon, Plus, Sun, Zap } from 'lucide-react';
+import { Cloud, CloudAlert, CloudCheck, Moon, Plus, RefreshCw, Sun, Zap } from 'lucide-react';
 
 export default function Header({
   theme,
@@ -8,7 +8,24 @@ export default function Header({
   onOpenNewTicket,
   onOpenSync,
   dueCount,
+  syncStatus, // 'disconnected' | 'syncing' | 'synced' | 'error'
 }) {
+  const renderSyncIcon = () => {
+    if (syncStatus === 'syncing') return <RefreshCw size={15} className="spin" />;
+    if (syncStatus === 'synced') return <CloudCheck size={16} color="var(--green)" />;
+    if (syncStatus === 'error') return <CloudAlert size={16} color="var(--red)" />;
+    return <Cloud size={16} />;
+  };
+
+  const syncTitle =
+    syncStatus === 'syncing'
+      ? '正在同步到 GitHub Gist...'
+      : syncStatus === 'synced'
+        ? '已連結 GitHub Private Gist 自動同步'
+        : syncStatus === 'error'
+          ? 'GitHub Gist 同步失敗（點擊檢查）'
+          : '設定 GitHub Gist 跨裝置自動同步 / JSON 備份';
+
   return (
     <header className="topbar">
       <button
@@ -60,12 +77,21 @@ export default function Header({
         <button
           id="nav-data-sync"
           type="button"
-          className="btn btn-icon"
+          className="btn btn-sm"
           onClick={onOpenSync}
-          title="匯出 / 匯入題庫同溫習進度"
-          aria-label="匯出或匯入資料"
+          title={syncTitle}
+          aria-label="雲端同步與備份"
         >
-          <Database size={16} />
+          {renderSyncIcon()}
+          <span className="btn-label-hide-sm">
+            {syncStatus === 'syncing'
+              ? '同步中'
+              : syncStatus === 'synced'
+                ? '已同步'
+                : syncStatus === 'error'
+                  ? '同步異常'
+                  : '雲端同步'}
+          </span>
         </button>
 
         <button

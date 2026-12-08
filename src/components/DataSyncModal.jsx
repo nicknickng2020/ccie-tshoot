@@ -1,11 +1,83 @@
 import { useRef, useState } from 'react';
-import { Download, RotateCcw, Upload, X } from 'lucide-react';
+import {
+  Cloud,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  RotateCcw,
+  Unlink,
+  Upload,
+  X,
+} from 'lucide-react';
 import { exportAllData, importAllData } from '../utils/storage';
 
-export default function DataSyncModal({ onClose, onDataImported, onResetProgress }) {
+function formatSyncTime(ts) {
+  if (!ts) return '尚未同步';
+  try {
+    return new Date(ts).toLocaleString('zh-HK', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return '已同步';
+  }
+}
+
+export default function DataSyncModal({
+  gistConfig,
+  syncStatus,
+  syncError,
+  onConnectAndSync,
+  onSyncNow,
+  onToggleAutoSync,
+  onDisconnectGist,
+  onClose,
+  onDataImported,
+  onResetProgress,
+}) {
   const fileRef = useRef(null);
+  const [tokenInput, setTokenInput] = useState(gistConfig.token || '');
+  const [showToken, setShowToken] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  const isConnected = Boolean(gistConfig.token);
+  const isSyncing = syncStatus === 'syncing';
+
+  const handleConnectSubmit = async (e) => {
+    e.preventDefault();
+    setStatusMsg(null);
+    const res = await onConnectAndSync(tokenInput);
+    if (res.ok) {
+      setStatusMsg({
+        type: 'ok',
+        text: 'GitHub Private Gist 雙向同步成功！以後你喺任何電腦或手機貼上同一條 Token，就會自動拉取並合併所有紀錄。',
+      });
+    } else {
+      setStatusMsg({ type: 'err', text: res.error || '同步失敗，請檢查 Token 權限。' });
+    }
+  };
+
+  const handleManualSync = async () => {
+    setStatusMsg(null);
+    const res = await onSyncNow();
+    if (res.ok) {
+      setStatusMsg({ type: 'ok', text: '雙向合併同步完成！所有進度、個人筆記及自訂題目均已更新至最新。' });
+    } else {
+      setStatusMsg({ type: 'err', text: res.error || '同步失敗' });
+    }
+  };
+
+  const handleDisconnect = () => {
+    onDisconnectGist();
+    setTokenInput('');
+    setStatusMsg({ type: 'ok', text: '已中斷本機連結並清除本機儲存嘅 Token（雲端 Gist 備份仍安全保留）。' });
+  };
 
   const handleDownloadBackup = () => {
     const json = exportAllData();
@@ -16,7 +88,7 @@ export default function DataSyncModal({ onClose, onDataImported, onResetProgress
     a.download = `ccie-tshoot-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatusMsg({ type: 'ok', text: '已下載完整備份檔案（包含溫習進度、個人備忘及自訂實戰題）。' });
+    setStatusMsg({ type: 'ok', text: '已下載完整 JSON 備份檔案。' });
   };
 
   const handleImportFile = async (e) => {
@@ -45,59 +117,191 @@ export default function DataSyncModal({ onClose, onDataImported, onResetProgress
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sync-modal-title">
-      <div className="modal-card" style={{ maxWidth: '520px' }}>
+      <div className="modal-card" style={{ maxWidth: '580px' }}>
         <div className="modal-head">
-          <h2 id="sync-modal-title">資料備份與跨裝置同步</h2>
+          <h2 id="sync-modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Cloud size={18} color="var(--accent)" />
+            <span>GitHub Private Gist 跨裝置自動同步</span>
+          </h2>
           <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} aria-label="關閉">
             <X size={18} />
           </button>
         </div>
 
         <div className="modal-body">
-          <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
-            所有答題紀錄、遺忘曲線排程、個人備忘同自訂實戰題都安全儲存在你部機嘅瀏覽器（100% 離線可用）。你可以隨時匯出 JSON 喺電腦同手機 PWA 之間同步。
-          </p>
-
           {statusMsg && <div className={`inline-msg ${statusMsg.type}`}>{statusMsg.text}</div>}
+          {!statusMsg && syncError && <div className="inline-msg err">{syncError}</div>}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <button
-              id="sync-export-btn"
-              type="button"
-              className="btn btn-primary"
-              onClick={handleDownloadBackup}
-            >
-              <Download size={15} />
-              <span>匯出 JSON 備份檔</span>
-            </button>
+          {/* GitHub Gist Cloud Sync Box */}
+          <div className="sync-box">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '14px' }}>
+                {isConnected ? '已連結私人雲端 Gist' : '步驟：10 秒建立 gist 專用 Token'}
+              </strong>
+              {isConnected && (
+                <span className="badge badge-green">
+                  上次同步：{formatSyncTime(gistConfig.lastSyncedAt)}
+                </span>
+              )}
+            </div>
 
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              style={{ display: 'none' }}
-              onChange={handleImportFile}
-            />
-            <button
-              id="sync-import-btn"
-              type="button"
-              className="btn"
-              onClick={() => fileRef.current?.click()}
-            >
-              <Upload size={15} />
-              <span>從 JSON 檔匯入還原</span>
-            </button>
+            {!isConnected && (
+              <ol className="sync-steps">
+                <li>
+                  打開{' '}
+                  <a
+                    href="https://github.com/settings/tokens/new?scopes=gist&description=CCIE-TShoot-Sync"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="sync-link"
+                  >
+                    GitHub 建立 Token 頁面 <ExternalLink size={12} style={{ display: 'inline', verticalAlign: '-1px' }} />
+                  </a>
+                  （已自動幫你勾選最低權限 <code>gist</code>）。
+                </li>
+                <li>拉到底撳 <strong>Generate token</strong>，複製 <code>ghp_...</code> 貼喺下面。</li>
+                <li>喺你另一部電腦或手機貼入<strong>同一條 Token</strong>，即會自動搜尋並雙向合併你嘅紀錄！</li>
+              </ol>
+            )}
 
-            <hr style={{ width: '100%', border: 'none', borderTop: '1px solid var(--border-hairline)', margin: '6px 0' }} />
+            <form onSubmit={handleConnectSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div className="field-group">
+                <label className="field-label" htmlFor="gist-token-input">
+                  GitHub Personal Access Token（只儲於本機瀏覽器，絕唔會外傳）
+                </label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    id="gist-token-input"
+                    type={showToken ? 'text' : 'password'}
+                    className="field-input"
+                    style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px' }}
+                    placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                    value={tokenInput}
+                    onChange={(e) => setTokenInput(e.target.value)}
+                    autoComplete="off"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-icon"
+                    onClick={() => setShowToken((v) => !v)}
+                    title={showToken ? '隱藏 Token' : '顯示 Token'}
+                    aria-label="顯示或隱藏 Token"
+                  >
+                    {showToken ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {!isConnected ? (
+                  <button
+                    id="gist-connect-btn"
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isSyncing || !tokenInput.trim()}
+                    style={{ flex: 1 }}
+                  >
+                    <RefreshCw size={15} className={isSyncing ? 'spin' : ''} />
+                    <span>{isSyncing ? '正在連結並同步...' : '連結並立即同步'}</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      id="gist-sync-now-btn"
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={isSyncing}
+                      onClick={handleManualSync}
+                      style={{ flex: 1 }}
+                    >
+                      <RefreshCw size={15} className={isSyncing ? 'spin' : ''} />
+                      <span>{isSyncing ? '正在雙向合併...' : '立即雙向同步'}</span>
+                    </button>
+
+                    {tokenInput.trim() !== gistConfig.token && (
+                      <button type="submit" className="btn" disabled={isSyncing || !tokenInput.trim()}>
+                        更新 Token
+                      </button>
+                    )}
+
+                    <button
+                      id="gist-disconnect-btn"
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={handleDisconnect}
+                      title="中斷呢部機嘅自動同步並清除 Token"
+                    >
+                      <Unlink size={14} />
+                      <span>中斷</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </form>
+
+            {isConnected && (
+              <div className="sync-meta-row">
+                <label style={{ display: 'flex', alignItems: 'center', gap: '7px', fontSize: '12.5px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={gistConfig.autoSync !== false}
+                    onChange={(e) => onToggleAutoSync(e.target.checked)}
+                  />
+                  <span>答題 / 寫筆記後自動背景同步（切換分頁自動拉最新）</span>
+                </label>
+
+                {gistConfig.gistId && (
+                  <a
+                    href={`https://gist.github.com/${gistConfig.gistId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="sync-link"
+                    style={{ fontSize: '12px', fontFamily: 'var(--font-mono)' }}
+                  >
+                    睇私人 Gist <ExternalLink size={11} style={{ display: 'inline', verticalAlign: '-1px' }} />
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Local JSON Backup Fallback */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--ink-secondary)' }}>
+              本機檔案備份 / 進階工具
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <button id="sync-export-btn" type="button" className="btn btn-sm" onClick={handleDownloadBackup}>
+                <Download size={14} />
+                <span>匯出 JSON 檔</span>
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                style={{ display: 'none' }}
+                onChange={handleImportFile}
+              />
+              <button
+                id="sync-import-btn"
+                type="button"
+                className="btn btn-sm"
+                onClick={() => fileRef.current?.click()}
+              >
+                <Upload size={14} />
+                <span>匯入 JSON 檔</span>
+              </button>
+            </div>
 
             <button
               id="sync-reset-progress"
               type="button"
-              className="btn btn-danger"
+              className="btn btn-sm btn-danger"
               onClick={handleReset}
+              style={{ marginTop: '4px' }}
             >
-              <RotateCcw size={15} />
-              <span>{confirmReset ? '再按一次確認清空所有答題紀錄' : '重設所有答題與排程進度'}</span>
+              <RotateCcw size={14} />
+              <span>{confirmReset ? '再按一次確認清空本機答題紀錄' : '重設本機答題與排程進度'}</span>
             </button>
           </div>
         </div>
