@@ -1,0 +1,32 @@
+{
+  "name": "CCIE T-Shoot Lab — Enterprise Infrastructure",
+  "short_name": "CCIE T-Shoot",
+  "description": "CCIE Enterprise Infrastructure Troubleshooting 實戰題庫與遺忘曲線溫習工具",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F5F2",
+  "theme_color": "#0B6E75",
+  "categories": ["education", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

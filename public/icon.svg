@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#0E141B"/>
+  <rect x="28" y="28" width="456" height="456" rx="84" fill="#13222B" stroke="#0B6E75" stroke-width="10"/>
+  <!-- Network Topology Nodes & Links -->
+  <line x1="154" y1="168" x2="358" y2="168" stroke="#2DD4BF" stroke-width="14" stroke-linecap="round"/>
+  <line x1="154" y1="168" x2="256" y2="334" stroke="#2DD4BF" stroke-width="14" stroke-linecap="round"/>
+  <line x1="358" y1="168" x2="256" y2="334" stroke="#F59E0B" stroke-width="14" stroke-dasharray="18 14" stroke-linecap="round"/>
+  <!-- Router Nodes -->
+  <circle cx="154" cy="168" r="44" fill="#0B6E75" stroke="#5EEAD4" stroke-width="10"/>
+  <circle cx="358" cy="168" r="44" fill="#0B6E75" stroke="#5EEAD4" stroke-width="10"/>
+  <circle cx="256" cy="334" r="48" fill="#1E293B" stroke="#F59E0B" stroke-width="10"/>
+  <!-- Terminal Prompt inside bottom node -->
+  <path d="M236 320 L254 334 L236 348" fill="none" stroke="#FBBF24" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="260" y1="348" x2="280" y2="348" stroke="#FBBF24" stroke-width="9" stroke-linecap="round"/>
+</svg>
